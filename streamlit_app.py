@@ -1,5 +1,7 @@
 import streamlit as st
-from openai import OpenAI
+from openai import OpenAI, OpenAIError
+
+from chat_utils import build_api_messages
 
 # Show title and description.
 st.title("💬 Chatbot")
@@ -39,18 +41,21 @@ else:
         with st.chat_message("user"):
             st.markdown(prompt)
 
-        # Generate a response using the OpenAI API.
-        stream = client.chat.completions.create(
-            model="gpt-3.5-turbo",
-            messages=[
-                {"role": m["role"], "content": m["content"]}
-                for m in st.session_state.messages
-            ],
-            stream=True,
-        )
+        # Generate a response using the OpenAI API. If the request fails
+        # (invalid key, rate limit, network issue), show a friendly error
+        # instead of crashing; the user's message stays in the history so
+        # it is retried on the next prompt.
+        try:
+            stream = client.chat.completions.create(
+                model="gpt-3.5-turbo",
+                messages=build_api_messages(st.session_state.messages),
+                stream=True,
+            )
 
-        # Stream the response to the chat using `st.write_stream`, then store it in 
-        # session state.
-        with st.chat_message("assistant"):
-            response = st.write_stream(stream)
-        st.session_state.messages.append({"role": "assistant", "content": response})
+            # Stream the response to the chat using `st.write_stream`, then
+            # store it in session state.
+            with st.chat_message("assistant"):
+                response = st.write_stream(stream)
+            st.session_state.messages.append({"role": "assistant", "content": response})
+        except OpenAIError as e:
+            st.error(f"Could not get a response from OpenAI: {e}", icon="⚠️")
